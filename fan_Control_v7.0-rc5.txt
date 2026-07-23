@@ -1,0 +1,11 @@
+To enable manual fan control (Current session: hwmon8):
+echo 1 | sudo tee /sys/class/hwmon/hwmon8/pwm1_enable
+// 1 is manual, 2 is auto
+
+To set speed (0-255):
+echo 230 | sudo tee /sys/class/hwmon/hwmon8/pwm1
+
+Dynamic command (works across reboots):
+echo 1 | sudo tee $(dirname $(grep -l "^hp$" /sys/class/hwmon/hwmon*/name))/pwm1_enable
+echo 230 | sudo tee $(dirname $(grep -l "^hp$" /sys/class/hwmon/hwmon*/name))/pwm1
+
