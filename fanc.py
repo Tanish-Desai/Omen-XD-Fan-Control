@@ -19,7 +19,11 @@ HP_HWMON = find_hwmon_dir("hp", 8)
 CPU_HWMON = find_hwmon_dir("k10temp", 5)
 
 PWM_ENABLE_PATH = os.path.join(HP_HWMON, "pwm1_enable")
-PWM_PATH = os.path.join(HP_HWMON, "pwm1")
+# Older hp-wmi drives both fans through pwm1. Newer drivers split
+# their targets but still share the single pwm1_enable mode switch.
+PWM_PATHS = [os.path.join(HP_HWMON, "pwm1")]
+if os.path.isfile(os.path.join(HP_HWMON, "pwm2")):
+    PWM_PATHS.append(os.path.join(HP_HWMON, "pwm2"))
 TEMP_PATH = os.path.join(CPU_HWMON, "temp1_input")
 POLL_RATE = 3.0  # seconds
 CURVE_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fan_curve.json')
@@ -47,7 +51,8 @@ def set_manual_mode():
 
 def set_fan_speed(speed):
     speed = max(0, min(255, int(speed)))
-    subprocess.run(f"echo {speed} | sudo tee {PWM_PATH} > /dev/null", shell=True, check=True)
+    subprocess.run(["sudo", "tee", *PWM_PATHS], input=f"{speed}\n",
+                   text=True, stdout=subprocess.DEVNULL, check=True)
 
 def get_cpu_temp():
     try:
@@ -92,9 +97,10 @@ def main():
     except KeyboardInterrupt:
         print("\nExiting. Returning fan to auto mode...")
         # Return to auto mode (2 is auto based on the text file)
-        subprocess.run(f"echo 2 | sudo tee {PWM_ENABLE_PATH} > /dev/null", shell=True)
     except Exception as e:
         print(f"An error occurred: {e}")
+    finally:
+        subprocess.run(f"echo 2 | sudo tee {PWM_ENABLE_PATH} > /dev/null", shell=True, check=True)
 
 if __name__ == "__main__":
     main()

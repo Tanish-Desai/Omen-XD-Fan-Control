@@ -26,7 +26,11 @@ HP_HWMON = find_hwmon_dir("hp", 8)
 CPU_HWMON = find_hwmon_dir("k10temp", 5)
 
 PWM_ENABLE_PATH = os.path.join(HP_HWMON, "pwm1_enable")
-PWM_PATH = os.path.join(HP_HWMON, "pwm1")
+# Older hp-wmi drives both fans through pwm1. Newer drivers split
+# their targets but still share the single pwm1_enable mode switch.
+PWM_PATHS = [os.path.join(HP_HWMON, "pwm1")]
+if os.path.isfile(os.path.join(HP_HWMON, "pwm2")):
+    PWM_PATHS.append(os.path.join(HP_HWMON, "pwm2"))
 TEMP_PATH = os.path.join(CPU_HWMON, "temp1_input")
 FAN1_PATH = os.path.join(HP_HWMON, "fan1_input")
 FAN2_PATH = os.path.join(HP_HWMON, "fan2_input")
@@ -218,16 +222,28 @@ class FanControlApp(QWidget):
             )
         except Exception as e:
             print(f"Sudo command failed: {e}")
+            return False
+        return True
 
     def set_system_manual_mode(self):
         self._run_sudo_cmd(f"echo 1 > {PWM_ENABLE_PATH}")
 
     def set_system_auto_mode(self):
-        self._run_sudo_cmd(f"echo 2 > {PWM_ENABLE_PATH}")
+        return self._run_sudo_cmd(f"echo 2 > {PWM_ENABLE_PATH}")
 
     def set_fan_speed(self, speed):
         speed = max(0, min(255, int(speed)))
-        self._run_sudo_cmd(f"echo {speed} > {PWM_PATH}")
+        writes = " && ".join(f"echo {speed} > {path}" for path in PWM_PATHS)
+        if not self._run_sudo_cmd(writes):
+            self.timer.stop()
+            restored = self.set_system_auto_mode()
+            status = "Firmware auto mode restored" if restored else "Check fan control immediately"
+            self.tray_icon.showMessage("Fan write failed", status, QSystemTrayIcon.MessageIcon.Critical)
+            self.setEnabled(False)
+            self.current_pwm_label.setText(status)
+            return False
+        self.current_pwm_label.setText(f"Target PWM: {speed}/255")
+        return True
 
     def get_cpu_temp(self):
         try:
@@ -391,7 +407,6 @@ class FanControlApp(QWidget):
     def apply_manual_speed(self):
         val = self.slider.value()
         self.set_fan_speed(val)
-        self.current_pwm_label.setText(f"Current PWM: {val}/255")
 
     def update_stats(self):
         temp = self.get_cpu_temp()
@@ -407,7 +422,6 @@ class FanControlApp(QWidget):
         if self.mode == "auto":
             speed = int(self.calculate_fan_speed(temp))
             self.set_fan_speed(speed)
-            self.current_pwm_label.setText(f"Current PWM: {speed}/255")
             
     def closeEvent(self, event):
         event.ignore()
